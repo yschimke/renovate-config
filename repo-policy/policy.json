@@ -53,6 +53,9 @@
     "compose-preview-mcp": [
       "gradle"
     ],
+    "android-simulator": [
+      "Build & Test"
+    ],
     "compose-preview-client": [
       "ktfmt + core tests",
       "Assemble mobile + wear"

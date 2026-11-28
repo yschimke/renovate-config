@@ -62,6 +62,11 @@ artifacts are GitHub release assets — the `compose-preview-mcp` distribution, 
 nothing a catalog pins can belong to it. It extends this preset as a consumer, and
 `repo-policy/policy.json` requires its `gradle` check.
 
+**android-simulator** ([yschimke/android-simulator](https://github.com/yschimke/android-simulator),
+`0.x`) is the same: it ships its standalone `android-simulator-<version>.tar.gz` CLI distribution
+and `host-natives-*` archives as GitHub release assets rather than Maven coordinates. It extends
+this preset as a consumer, and `repo-policy/policy.json` requires its `Build & Test` check.
+
 **compose-preview-client** ([yschimke/compose-preview-client](https://github.com/yschimke/compose-preview-client))
 is the same: the mobile and Wear device-preview apps ship to Google Play, not Maven, so there is
 no train for it here. It extends this preset as a consumer, and `repo-policy/policy.json` requires

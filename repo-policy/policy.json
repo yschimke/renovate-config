@@ -116,21 +116,24 @@
       "Unit tests",
       "Validate PR title (conventional commits)",
       "Scan commits and PR body",
-      "preview / Render previews (baseline or PR comment, auto-selected)"
+      "preview / Render previews (baseline or PR comment, auto-selected)",
+      "Simulator"
     ],
     "meshcore-mobile": [
       "Assemble (debug)",
       "Unit tests",
       "Validate PR title (conventional commits)",
       "Scan commits and PR body",
-      "preview / Render previews (baseline or PR comment, auto-selected)"
+      "preview / Render previews (baseline or PR comment, auto-selected)",
+      "Simulator"
     ],
     "homeassistant-remotecompose": [
       "Assemble (debug)",
       "Unit tests",
       "Validate PR title (conventional commits)",
       "Scan commits and PR body",
-      "preview / Render previews (baseline or PR comment, auto-selected)"
+      "preview / Render previews (baseline or PR comment, auto-selected)",
+      "Simulator"
     ],
     "compose-preview-bazel": [
       "Bazel rules validation",

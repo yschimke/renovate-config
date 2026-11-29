@@ -191,8 +191,12 @@ required checks instead, next to the assemble and `Unit tests` jobs. The Compose
 set `platformAutomerge: true`, and without it a dependency bump that breaks preview rendering
 merged on green build checks — meshcore-mobile#621 left eight widget previews unrenderable on
 `main`, and the AGP 9.5.0 PRs fail only that job in cadence and meshcore-mobile. The job is
-skipped on release-please PRs, which a required check accepts. Android lint and the instrumented /
-iOS jobs run but do not block merging.
+skipped on release-please PRs, which a required check accepts. So is `Simulator`, the gate job of
+each repository's simulator workflow (it calls android-simulator's reusable `simulator-tests.yml`):
+the workflow runs on every PR, a `changes` job decides from the PR's files whether the simulator
+tests are needed, and `Simulator` passes when they passed or weren't needed and fails otherwise — the
+aggregate-gate pattern above, so its own path filter never leaves it "Expected — waiting". Android
+lint and the instrumented / iOS jobs run but do not block merging.
 
 ```sh
 ./apply-repo-policy.sh --apply cadence meshcore-mobile homeassistant-remotecompose

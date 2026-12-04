@@ -120,6 +120,55 @@ change is on `main`. The script prints a `note:` for each repository whose commo
 does not take `workflow_dispatch` yet. That is not drift, because only repositories with
 workflow-opened PRs need it.
 
+### Shared `Reject agent attribution` action
+
+The agent-attribution check lives here in [`.github/actions/no-agent-attribution/action.yml`](../.github/actions/no-agent-attribution/action.yml)
+and [`agent-attribution/scan.sh`](../agent-attribution/scan.sh) (tested by `agent-attribution/test.sh` in `policy-tests.yml`)
+rather than being copied into every repository.
+
+- **Allowed:** `Co-authored-by:` footers, `Generated with …` footers, session links, and branch committers
+  (`squash_merge_commit_message=BLANK` drops commit messages and PR bodies, and GitHub replaces the committer
+  with `GitHub <noreply@github.com>` on squash-merge).
+- **Still rejected:** commits whose git **author** is an AI agent (`Claude`, `Codex`, `@anthropic.com`,
+  `@openai.com`, etc.), because GitHub's squash-merge credits every distinct branch commit author on `main`
+  even when `squash_merge_commit_message=BLANK`. GitHub App bots (`claude[bot]`, `renovate[bot]`,
+  `github-actions[bot]`) are exempt.
+
+Each consuming repository only needs a thin `.github/workflows/no-agent-attribution.yml` calling
+`yschimke/renovate-config/.github/actions/no-agent-attribution@main` (or pinned to a commit SHA where
+required), keeping the job name `Reject agent attribution` so `Protect Main` rulesets need no changes:
+
+```yaml
+name: No Agent Attribution
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Number of a pull request a workflow opened, scanned on its head branch
+        required: true
+        type: number
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  scan:
+    name: Reject agent attribution
+    runs-on: ubuntu-latest
+    steps:
+      - uses: yschimke/renovate-config/.github/actions/no-agent-attribution@main # zizmor: ignore[unpinned-uses]
+        with:
+          pr: ${{ inputs.pr }}
+```
+
 So path-filtered workflows (`plugin-pin`, `e2e-external`, `catalog-registry`'s `lint`) are left
 out, and a repository whose jobs are only path-filtered (`compose-preview-imports`) gets the
 ruleset with no required checks.

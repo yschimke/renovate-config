@@ -1,0 +1,32 @@
+name: Gradle repository policy
+description: Verifies that settings.gradle(.kts) files scope google() and wrap niche repositories in exclusiveContent so builds do not hit Maven Central / Plugin Portal 429s on misses.
+
+inputs:
+  root:
+    description: Directory to scan for settings.gradle(.kts) files
+    required: false
+    default: '.'
+  exclude-dirs:
+    description: Comma-separated extra directory names to skip
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Check Gradle repository policy
+      shell: bash
+      env:
+        CHECK_SCRIPT: ${{ github.action_path }}/../../../gradle-repos/check.mjs
+        CHECK_ROOT: ${{ inputs.root }}
+        EXCLUDE_DIRS: ${{ inputs.exclude-dirs }}
+      run: |
+        set -euo pipefail
+        args=(--root "$CHECK_ROOT")
+        if [ -n "$EXCLUDE_DIRS" ]; then
+          IFS=',' read -ra dirs <<<"$EXCLUDE_DIRS"
+          for d in "${dirs[@]}"; do
+            [ -n "$d" ] && args+=(--exclude-dir "$d")
+          done
+        fi
+        node "$CHECK_SCRIPT" "${args[@]}"

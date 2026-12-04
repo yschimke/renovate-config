@@ -1,0 +1,14 @@
+name: Configure Gradle Maven Central mirror
+description: Installs the shared Gradle init script that prefers Google's Maven Central mirror on CI runners to avoid repo.maven.apache.org HTTP 429 rate limits.
+
+runs:
+  using: composite
+  steps:
+    - name: Install Gradle Maven Central mirror init script
+      shell: bash
+      env:
+        INIT_SCRIPT: ${{ github.action_path }}/../../../gradle-repos/maven-central-mirror.init.gradle
+      run: |
+        set -euo pipefail
+        mkdir -p "$HOME/.gradle/init.d"
+        cp "$INIT_SCRIPT" "$HOME/.gradle/init.d/maven-central-mirror.init.gradle"

@@ -280,3 +280,13 @@ owner-wide search).
 [`repo-policy/`](repo-policy/README.md) holds the merge policy shared by the same repositories —
 squash-only merges, required CI checks, and an admin bypass for force-landing a PR — and the
 script that applies it.
+
+## Gradle repository policy
+
+[`gradle-repos/`](gradle-repos/README.md) holds the shared Gradle repository policy checker
+([`.github/actions/gradle-repo-policy`](.github/actions/gradle-repo-policy/action.yml)) and
+optional Maven Central mirror CI helper
+([`.github/actions/gradle-central-mirror`](.github/actions/gradle-central-mirror/action.yml)),
+ensuring niche repositories use `exclusiveContent` and `google()` is ordered and scoped so builds
+do not fail on Maven Central or Plugin Portal HTTP 429s.
+

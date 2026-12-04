@@ -1,0 +1,27 @@
+// CI only (installed into ~/.gradle/init.d by yschimke/renovate-config/.github/actions/gradle-central-mirror):
+// Route Maven Central downloads through Google's Maven Central mirror first.
+//
+// repo.maven.apache.org answers GitHub Actions runners with HTTP 429 Too Many Requests under load,
+// failing builds on unrelated downloads. Google's mirror serves Maven Central's content without
+// those rate limits. AndroidX / com.android groups are excluded here so they go straight to
+// google(), and exclusiveContent blocks in settings.gradle(.kts) bypass this mirror automatically.
+def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+
+beforeSettings { settings ->
+  settings.pluginManagement.repositories.maven {
+    name = 'MavenCentralMirror'
+    url = mirror
+    mavenContent {
+      excludeGroupAndSubgroups('androidx')
+      excludeGroupAndSubgroups('com.android')
+    }
+  }
+  settings.dependencyResolutionManagement.repositories.maven {
+    name = 'MavenCentralMirror'
+    url = mirror
+    mavenContent {
+      excludeGroupAndSubgroups('androidx')
+      excludeGroupAndSubgroups('com.android')
+    }
+  }
+}

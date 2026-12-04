@@ -60,6 +60,9 @@
       "ktfmt + core tests",
       "Assemble mobile + wear"
     ],
+    "t2c": [
+      "Build & Test"
+    ],
     "compose-preview-vscode": [
       "Build and test"
     ],

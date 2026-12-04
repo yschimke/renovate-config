@@ -74,6 +74,10 @@ its `ktfmt + core tests` and `Assemble mobile + wear` checks. Its own `renovate.
 AndroidX Remote Compose player (`androidx.compose.remote`, an alpha line the apps' playback depends
 on) out of the BOM-aligned `androidx-compose` group and off automerge.
 
+**t2c** ([yschimke/t2c](https://github.com/yschimke/t2c)), the cast-to-TV external video player,
+is an app too and publishes nothing to Maven. It extends this preset as a consumer, and
+`repo-policy/policy.json` requires its `Build & Test` check.
+
 **Convenience groups** (independent, but low-risk to batch):
 
 - **kotlinx** — coroutines / serialization / io / datetime.

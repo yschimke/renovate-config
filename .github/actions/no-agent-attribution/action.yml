@@ -1,0 +1,95 @@
+name: Reject agent attribution
+description: Rejects PR commits authored by AI agents while allowing commit/PR footers (Co-authored-by, Generated with, session links).
+
+inputs:
+  pr:
+    description: Number of a pull request opened by a workflow (workflow_dispatch runs)
+    required: false
+    default: ''
+  token:
+    description: GitHub token used to resolve PR metadata on workflow_dispatch
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+        # The scan reads commit objects only, not historical file contents.
+        filter: blob:none
+        persist-credentials: false
+
+    - name: Scan PR commits for AI-agent authors
+      shell: bash
+      env:
+        EVENT_NAME: ${{ github.event_name }}
+        PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        DISPATCHED_PR: ${{ inputs.pr }}
+        HEAD_SHA: ${{ github.sha }}
+        GH_TOKEN: ${{ inputs.token }}
+        GH_REPO: ${{ github.repository }}
+        SCAN_SCRIPT: ${{ github.action_path }}/../../../agent-attribution/scan.sh
+      run: |
+        set -uo pipefail
+
+        if [ "$EVENT_NAME" = "pull_request" ]; then
+          BASE_SHA="$PR_BASE_SHA"
+          HEAD_TARGET="$PR_HEAD_SHA"
+        elif [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+          if [ -z "$DISPATCHED_PR" ]; then
+            echo "::error::workflow_dispatch requires the 'pr' input"
+            exit 1
+          fi
+          pr_shas="$(gh api "repos/${GH_REPO}/pulls/${DISPATCHED_PR}" --jq '[.base.sha, .head.sha] | @tsv')" || {
+            echo "::error::Could not fetch PR #${DISPATCHED_PR}"
+            exit 1
+          }
+          IFS=$'\t' read -r BASE_SHA HEAD_TARGET <<<"$pr_shas"
+          if [ "$HEAD_TARGET" != "$HEAD_SHA" ]; then
+            echo "::error::#${DISPATCHED_PR}'s head is ${HEAD_TARGET}, not ${HEAD_SHA}; dispatch on its branch"
+            exit 1
+          fi
+          if ! git rev-parse --quiet --verify "${BASE_SHA}^{commit}" >/dev/null; then
+            git fetch --no-tags --quiet --filter=blob:none origin "$BASE_SHA" || true
+          fi
+        else
+          echo "::error::Unsupported event '${EVENT_NAME}'"
+          exit 1
+        fi
+
+        "$SCAN_SCRIPT" --range "${BASE_SHA}..${HEAD_TARGET}"
+        status=$?
+        if [ "$status" -eq 2 ]; then
+          printf '::error::Agent-attribution scan could not run\n'
+          echo "Could not resolve ${BASE_SHA}..${HEAD_TARGET}. The scanner fails" >&2
+          echo "closed rather than reporting clean — check the checkout depth." >&2
+          exit 1
+        fi
+        if [ "$status" -ne 0 ]; then
+          printf '::error::Agent-authored commit(s) found in this PR\n'
+          cat >&2 <<'MSG'
+
+        ───────────────────────────────────────────────────────────────
+        One or more commits in this PR have an AI agent as their git
+        author (e.g. Claude, Codex, @anthropic.com, @openai.com).
+
+        Footers (Co-authored-by:, "Generated with …", session links) are
+        allowed — you do NOT need to strip them.
+
+        Agent-authored commits are still rejected because GitHub's
+        squash-merge credits every distinct branch commit author on main
+        even when squash_merge_commit_message=BLANK.
+
+        Repoint the git author to the human committer and force-push:
+
+          git config user.name  "Yuri Schimke"
+          git config user.email "yuri@schimke.ee"
+          git rebase --exec 'git commit --amend --no-edit --reset-author' \
+            origin/main
+        ───────────────────────────────────────────────────────────────
+        MSG
+          exit 1
+        fi

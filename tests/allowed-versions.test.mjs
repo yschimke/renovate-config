@@ -26,13 +26,13 @@ test('ClassGraph stays below the Java 25 6.x line, without snapshots', () => {
   for (const v of ['6.0.0', '4.8.200-SNAPSHOT']) assert.doesNotMatch(v, re);
 });
 
-test('compose-bom skips 2026.11 while preserving snapshot/compat exclusions', () => {
+test('compose-bom skips 2026.11 and 2026.12 while preserving snapshot/compat exclusions', () => {
   const rule = config.packageRules.findLast(r =>
     r.allowedVersions && r.matchPackageNames?.includes('androidx.compose:compose-bom'));
   assert.ok(rule.allowedVersions.startsWith('!/'));
   const excluded = new RegExp(rule.allowedVersions.slice(2, -1));
-  for (const v of ['2026.09.00', '2026.12.00', '2025.11.01']) assert.doesNotMatch(v, excluded);
-  for (const v of ['2026.11.00', '2026.11.01', '2026.09.00-SNAPSHOT', '2026.09.00-compat']) {
+  for (const v of ['2026.09.00', '2027.01.00', '2025.11.01']) assert.doesNotMatch(v, excluded);
+  for (const v of ['2026.11.00', '2026.11.01', '2026.12.00', '2026.09.00-SNAPSHOT', '2026.09.00-compat']) {
     assert.match(v, excluded);
   }
 });

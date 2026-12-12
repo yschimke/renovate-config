@@ -39,7 +39,7 @@ else
   # The release branch is release-please--branches--<branch>, or, with a package-name or
   # separate-pull-requests, release-please--branches--<branch>--components--<component>.
   prefix="release-please--branches--${branch}"
-  gh api "repos/${GH_REPO}/pulls?state=open&per_page=100&base=${branch}" \
+  gh api "repos/${GH_REPO}/pulls?state=open&per_page=100&base=${branch}" --paginate \
     --jq ".[] | select(.head.repo.full_name == \"${GH_REPO}\")
       | select(.head.ref == \"${prefix}\" or (.head.ref | startswith(\"${prefix}--components--\")))
       | [.number, .title] | @tsv" |

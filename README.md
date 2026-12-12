@@ -294,3 +294,28 @@ optional Maven Central mirror CI helper
 ensuring niche repositories use `exclusiveContent` and `google()` is ordered and scoped so builds
 do not fail on Maven Central or Plugin Portal HTTP 429s.
 
+
+## Release-please race guard
+
+[`.github/actions/release-please-guard`](.github/actions/release-please-guard/action.yml) runs
+[`release-please/guard.sh`](release-please/guard.sh) right after `release-please-action`. A push
+whose run is still updating the release PR when that PR is merged rebuilds it from the release
+before, on top of the merge: a second `chore(main): release X` for the version just released, and
+a "cannot be reopened" failure. Merged, it lands a second release commit that tags nothing (as
+rc-players' 4.12.0 and compose-agent-plugins' 0.10.0 did). The guard closes such a PR at once and
+reports the failure as the lost race it is.
+
+```yaml
+      - uses: googleapis/release-please-action@<sha> # v5
+        id: release
+        continue-on-error: true
+        with: ...
+
+      - uses: yschimke/renovate-config/.github/actions/release-please-guard@main # zizmor: ignore[unpinned-uses]
+        if: ${{ !cancelled() }}
+        with:
+          outcome: ${{ steps.release.outcome }}
+```
+
+The job needs `pull-requests: write`. Steps that read the action's outputs should also check
+`steps.release.outcome == 'success'`.

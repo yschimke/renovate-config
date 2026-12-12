@@ -29,7 +29,6 @@ set -euo pipefail
 : "${GH_REPO:?GH_REPO is required}"
 branch="${TARGET_BRANCH:-main}"
 manifest="${MANIFEST:-.release-please-manifest.json}"
-owner="${GH_REPO%%/*}"
 
 released="$(gh api "repos/${GH_REPO}/contents/${manifest}?ref=${branch}" --jq .content |
   base64 -d | jq -r 'if length == 1 then .[] else empty end')"
@@ -37,12 +36,18 @@ released="$(gh api "repos/${GH_REPO}/contents/${manifest}?ref=${branch}" --jq .c
 if [ -z "${released}" ]; then
   echo "${manifest} on ${branch} does not hold exactly one package; not checking release PRs"
 else
-  gh api "repos/${GH_REPO}/pulls?state=open&per_page=100&head=${owner}:release-please--branches--${branch}" \
-    --jq '.[] | [.number, .title] | @tsv' |
+  # The release branch is release-please--branches--<branch>, or, with a package-name or
+  # separate-pull-requests, release-please--branches--<branch>--components--<component>.
+  prefix="release-please--branches--${branch}"
+  gh api "repos/${GH_REPO}/pulls?state=open&per_page=100&base=${branch}" \
+    --jq ".[] | select(.head.repo.full_name == \"${GH_REPO}\")
+      | select(.head.ref == \"${prefix}\" or (.head.ref | startswith(\"${prefix}--components--\")))
+      | [.number, .title] | @tsv" |
     while IFS=$'\t' read -r number title; do
-      # `chore(main): release 1.5.0`, or `... release v1.5.0` with include-v-in-release-name.
+      # `chore(main): release 1.5.0`, `chore(main): release <component> 1.5.0`, or either with a
+      # `v` (include-v-in-release-name). Only release-please's own branches get here.
       case "${title}" in
-        *" release ${released}" | *" release v${released}")
+        *" ${released}" | *" v${released}")
           echo "::warning::#${number} (${title}) would release ${released} again; closing it"
           gh api --method PATCH "repos/${GH_REPO}/pulls/${number}" -f state=closed >/dev/null
           gh api --method POST "repos/${GH_REPO}/issues/${number}/comments" -f body="Closed: \`${branch}\` has already released ${released}, so merging this would release it again. It was opened by a release-please run that raced the release PR's merge; the next push's run opens the next release PR." >/dev/null

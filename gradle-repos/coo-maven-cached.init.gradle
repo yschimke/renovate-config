@@ -1,0 +1,89 @@
+// Installed into ~/.gradle/init.d by yschimke/renovate-config/.github/actions/gradle-central-mirror.
+//
+// Adds maven.coo.ee's /cached view ahead of every build's own settings repositories: artifacts the
+// coo.ee Maven cache has already stored, served without a token. It can only help:
+//
+//   * Gradle moves on to its next repository on a 404, and /cached answers nothing else. Caddy serves
+//     it straight from the cache's store, never through Reposilite or an upstream, so it does not
+//     5xx when the cache is down or fetch anything new for anyone. Any error under /cached is a 404.
+//   * Gradle takes every artifact of a module from the repository that answered its metadata, so a
+//     POM whose jar then 404s fails the build. /cached serves a .pom/.module only when the module's
+//     main .jar/.aar/.klib is stored beside it, and never serves maven-metadata.xml (dynamic
+//     versions and snapshots resolve from the build's own repositories as before).
+//   * A host that is unreachable, or one that hangs, would cost or fail a build, so the repositories
+//     are added only after a quick probe (3s) sees /cached answer as expected, once per build.
+//
+// Settings repositories only (pluginManagement and dependencyResolutionManagement): adding to a
+// project's own repositories would fail a build whose settings set FAIL_ON_PROJECT_REPOS. Builds that
+// declare their dependency repositories per project get /cached for plugins only.
+// Opt out with COO_MAVEN_CACHED=false. COO_MAVEN_CACHED_URL points it elsewhere (tests).
+def envOf = { n -> (System.getenv(n) ?: '').trim() }
+def cachedBase = (envOf('COO_MAVEN_CACHED_URL') ?: 'https://maven.coo.ee/cached').replaceAll('/+$', '')
+def cachedOff = envOf('COO_MAVEN_CACHED').toLowerCase() in ['0', 'false', 'off', 'no']
+def log = org.gradle.api.logging.Logging.getLogger('coo-maven-cached')
+
+// Served by Google Maven only; never worth asking the Central or plugin-portal views for.
+def googleOnly = ['androidx', 'com.android']
+def googleGroups = ['androidx', 'com.android', 'com.google']
+
+// A module that never exists: /cached must answer exactly 404 for it, quickly.
+def probe = {
+  try {
+    def c = new URL("${cachedBase}/central/ee/schimke/coo-probe/0/coo-probe-0.pom").openConnection()
+    c.requestMethod = 'HEAD'
+    c.connectTimeout = 3000
+    c.readTimeout = 3000
+    c.instanceFollowRedirects = false
+    def code = c.responseCode
+    if (code != 404) log.info("coo-maven-cached: ${cachedBase} answered HTTP ${code}; not added.")
+    return code == 404
+  } catch (Throwable t) {
+    log.info("coo-maven-cached: ${cachedBase} unreachable (${t}); not added.")
+    return false
+  }
+}
+
+// After the settings script, so the build's own repositories are known: an empty pluginManagement
+// means "the Gradle Plugin Portal", and any repository added to it would replace that default, so
+// the portal is added back explicitly. An empty dependencyResolutionManagement is left alone: with
+// PREFER_SETTINGS and per-project repositories, /cached would otherwise be the only repository.
+settingsEvaluated { settings ->
+  try {
+    if (cachedOff || settings.gradle.startParameter.offline) return
+    def plugins = settings.pluginManagement.repositories
+    def deps = settings.dependencyResolutionManagement.repositories
+    // One probe per build, shared by included builds.
+    def root = settings.gradle
+    while (root.parent != null) root = root.parent
+    def extra = root.extensions.extraProperties
+    if (!extra.has('cooMavenCachedUsable')) extra.set('cooMavenCachedUsable', probe())
+    if (!extra.get('cooMavenCachedUsable')) return
+
+    def add = { RepositoryHandler repos, String path, Closure filter ->
+      if (repos.findByName("CooMavenCached-${path}") != null) return
+      def r = repos.maven { m ->
+        m.name = "CooMavenCached-${path}"
+        m.url = "${cachedBase}/${path}"
+        if (cachedBase.startsWith('http:')) m.allowInsecureProtocol = true
+        m.mavenContent { c -> c.releasesOnly(); filter(c) }
+      }
+      repos.remove(r)
+      repos.addFirst(r)
+    }
+    def central = { c -> googleOnly.each { g -> c.excludeGroupAndSubgroups(g) } }
+    def google = { c -> googleGroups.each { g -> c.includeGroupAndSubgroups(g) } }
+    def any = { c -> }
+    if (plugins.isEmpty()) plugins.gradlePluginPortal()
+    // addFirst: the last added comes first, so add in reverse of the order wanted.
+    add(plugins, 'central', central)
+    add(plugins, 'gradle-plugins', any)
+    add(plugins, 'google', google)
+    if (!deps.isEmpty()) {
+      add(deps, 'central', central)
+      add(deps, 'google', google)
+    }
+  } catch (Throwable t) {
+    // A build that resolves straight from its own repositories beats one that won't configure.
+    log.info("coo-maven-cached: not applied: ${t}")
+  }
+}

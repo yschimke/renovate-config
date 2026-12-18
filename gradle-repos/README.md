@@ -92,3 +92,35 @@ This installs [`maven-central-mirror.init.gradle`](maven-central-mirror.init.gra
 `$HOME/.gradle/init.d/`, preferring `https://maven-central.storage-download.googleapis.com/maven2/`
 for Maven Central downloads while excluding `androidx` and `com.android` and respecting all
 `exclusiveContent` blocks in `settings.gradle(.kts)`.
+
+### 3. maven.coo.ee's token-free cache (installed by the same action)
+
+The `gradle-central-mirror` action also installs
+[`coo-maven-cached.init.gradle`](coo-maven-cached.init.gradle) unless given
+`coo-maven-cached: 'false'`. It puts `https://maven.coo.ee/cached/{google,gradle-plugins,central}`,
+the artifacts the coo.ee Maven cache already stores (whatever these repositories' own builds use),
+ahead of the build's own settings repositories, without a token. It is built to only ever help:
+
+- `/cached` answers a stored file or 404, nothing else: never a 5xx, never a fetch. Gradle (8.14 and
+  9.9, checked) moves on to its next repository on a 404 (and on 401, 403, 429 or a refused
+  connection) but fails on a 5xx or a hang.
+- It serves a `.pom`/`.module` only when the module's main jar/aar/klib is stored too, because Gradle
+  takes all of a module's artifacts from the repository that answered its metadata. It never serves
+  `maven-metadata.xml`, so dynamic versions and snapshots resolve from the build's own repositories.
+- The repositories are added only after a 3-second probe sees `/cached` answer, once per build, so an
+  unreachable or hanging host costs at most the probe.
+- An empty `pluginManagement` (meaning "the Gradle Plugin Portal") gets the portal added back
+  explicitly, since any added repository would replace that default. An empty
+  `dependencyResolutionManagement` is left alone, so builds with per-project repositories only get
+  `/cached` for plugins. Projects' own repositories are never touched (that would fail
+  `FAIL_ON_PROJECT_REPOS`).
+
+The one gap: a module whose main artifact is cached but which also needs a classifier artifact our
+builds never fetched (natives for another platform) 404s that artifact, and Gradle does not look
+elsewhere. Opt out per build with `COO_MAVEN_CACHED=false`.
+[`test-coo-maven-cached.sh`](test-coo-maven-cached.sh) runs real Gradle builds against fake
+repositories to check all of the above (CI: `Policy tests`).
+
+Note: [`maven-central-mirror.init.gradle`](maven-central-mirror.init.gradle) adds its mirror to
+`pluginManagement` unconditionally, which in a build with no `pluginManagement` repositories replaces
+the Gradle Plugin Portal; such a build cannot resolve portal-only plugins with it installed.

@@ -1,5 +1,15 @@
 name: Configure Gradle Maven Central mirror
-description: Installs the shared Gradle init script that prefers Google's Maven Central mirror on CI runners to avoid repo.maven.apache.org HTTP 429 rate limits.
+description: Installs the shared Gradle init scripts that prefer Google's Maven Central mirror on CI runners to avoid repo.maven.apache.org HTTP 429 rate limits, and (unless turned off) maven.coo.ee's token-free cache of artifacts these builds already use.
+
+inputs:
+  coo-maven-cached:
+    description: >-
+      Add maven.coo.ee/cached, the artifacts the coo.ee Maven cache has already stored, ahead of the
+      build's own settings repositories. It answers only stored files or 404, so Gradle falls through
+      to the build's own repositories for anything else; it is skipped when a 3s probe fails.
+      'false' leaves it out.
+    required: false
+    default: 'true'
 
 runs:
   using: composite
@@ -7,8 +17,14 @@ runs:
     - name: Install Gradle Maven Central mirror init script
       shell: bash
       env:
-        INIT_SCRIPT: ${{ github.action_path }}/../../../gradle-repos/maven-central-mirror.init.gradle
+        INIT_DIR: ${{ github.action_path }}/../../../gradle-repos
+        COO_MAVEN_CACHED: ${{ inputs.coo-maven-cached }}
       run: |
         set -euo pipefail
         mkdir -p "$HOME/.gradle/init.d"
-        cp "$INIT_SCRIPT" "$HOME/.gradle/init.d/maven-central-mirror.init.gradle"
+        cp "$INIT_DIR/maven-central-mirror.init.gradle" "$HOME/.gradle/init.d/maven-central-mirror.init.gradle"
+        if [[ "$COO_MAVEN_CACHED" == "true" ]]; then
+          cp "$INIT_DIR/coo-maven-cached.init.gradle" "$HOME/.gradle/init.d/coo-maven-cached.init.gradle"
+        else
+          rm -f "$HOME/.gradle/init.d/coo-maven-cached.init.gradle"
+        fi

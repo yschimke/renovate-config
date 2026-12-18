@@ -91,7 +91,9 @@ Add a step before running Gradle in any CI workflow:
 This installs [`maven-central-mirror.init.gradle`](maven-central-mirror.init.gradle) into
 `$HOME/.gradle/init.d/`, preferring `https://maven-central.storage-download.googleapis.com/maven2/`
 for Maven Central downloads while excluding `androidx` and `com.android` and respecting all
-`exclusiveContent` blocks in `settings.gradle(.kts)`.
+`exclusiveContent` blocks in `settings.gradle(.kts)`. It leaves a build with no `pluginManagement` repositories
+resolving plugins from the Gradle Plugin Portal, and leaves an empty
+`dependencyResolutionManagement` alone.
 
 ### 3. maven.coo.ee's token-free cache (installed by the same action)
 
@@ -121,6 +123,8 @@ elsewhere. Opt out per build with `COO_MAVEN_CACHED=false`.
 [`test-coo-maven-cached.sh`](test-coo-maven-cached.sh) runs real Gradle builds against fake
 repositories to check all of the above (CI: `Policy tests`).
 
-Note: [`maven-central-mirror.init.gradle`](maven-central-mirror.init.gradle) adds its mirror to
-`pluginManagement` unconditionally, which in a build with no `pluginManagement` repositories replaces
-the Gradle Plugin Portal; such a build cannot resolve portal-only plugins with it installed.
+Both init scripts add their repositories once the settings script has run, so they know what the
+build declared: an empty `pluginManagement` gets the Gradle Plugin Portal added back explicitly
+(adding any repository there would otherwise replace that default), and an empty
+`dependencyResolutionManagement` is left empty. The resulting order is `/cached`, the Central mirror,
+then the build's own repositories.

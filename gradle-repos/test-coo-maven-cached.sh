@@ -86,4 +86,41 @@ for cached in "$base" COO_MAVEN_CACHED=false; do
 done
 grep -q "GET /cached/gradle-plugins/com/github/ben-manes/versions/com.github.ben-manes.versions.gradle.plugin/0.51.0/" \
   "$work/requests.log" || { echo "FAIL the plugin was not asked of /cached first"; failed=1; }
+
+# The same with maven-central-mirror.init.gradle installed too (both are, by the action): the portal
+# survives, and the order is /cached, the mirror, then the build's own repositories.
+if (cd "$work/plugin" && env "$base" gradle -q --gradle-user-home "$work/guh" \
+      -I "$here/coo-maven-cached.init.gradle" -I "$here/maven-central-mirror.init.gradle" help >"$work/plugin.log" 2>&1); then
+  echo "ok   plugin from the portal with both init scripts"
+else
+  echo "FAIL plugin from the portal with both init scripts"; tail -20 "$work/plugin.log"; failed=1
+fi
+if (cd "$work/plugin" && gradle -q --gradle-user-home "$work/guh" \
+      -I "$here/maven-central-mirror.init.gradle" help >"$work/plugin.log" 2>&1); then
+  echo "ok   plugin from the portal with the mirror alone"
+else
+  echo "FAIL plugin from the portal with the mirror alone"; tail -20 "$work/plugin.log"; failed=1
+fi
+# The repositories a build ends up with, printed from the settings script once the init scripts' own
+# settingsEvaluated hooks (registered before it) have run.
+order() { # dir: prints the dependencyResolutionManagement repository names, comma separated
+  (cd "$1" && env "$base" gradle -q --gradle-user-home "$work/guh" \
+    -I "$here/coo-maven-cached.init.gradle" -I "$here/maven-central-mirror.init.gradle" help 2>&1 || true) |
+    sed -n 's/^ORDER //p'
+}
+printer='gradle.settingsEvaluated { println("ORDER " + dependencyResolutionManagement.repositories.map { it.name }.joinToString(",")) }'
+mkdir -p "$work/order" "$work/empty"
+{ cat "$work/p/settings.gradle.kts"; echo "$printer"; } > "$work/order/settings.gradle.kts"
+{ echo 'rootProject.name = "empty"'; echo "$printer"; } > "$work/empty/settings.gradle.kts"
+got=$(order "$work/order")
+want="CooMavenCached-google,CooMavenCached-central,MavenCentralMirror,upstream"
+if [[ $got == "$want" ]]; then echo "ok   repository order $got"; else echo "FAIL order '$got', want '$want'"; failed=1; fi
+# An empty dependencyResolutionManagement stays empty (PREFER_SETTINGS builds with per-project repositories).
+got=$(order "$work/empty")
+if [[ $got == "" ]] && (cd "$work/empty" && env "$base" gradle -q --gradle-user-home "$work/guh" \
+      -I "$here/coo-maven-cached.init.gradle" -I "$here/maven-central-mirror.init.gradle" help 2>&1 | grep -qx 'ORDER '); then
+  echo "ok   empty dependencyResolutionManagement left empty"
+else
+  echo "FAIL empty dependencyResolutionManagement got '$got'"; failed=1
+fi
 exit $failed

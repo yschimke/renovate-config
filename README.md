@@ -292,7 +292,9 @@ script that applies it.
 optional Maven Central mirror CI helper
 ([`.github/actions/gradle-central-mirror`](.github/actions/gradle-central-mirror/action.yml)),
 ensuring niche repositories use `exclusiveContent` and `google()` is ordered and scoped so builds
-do not fail on Maven Central or Plugin Portal HTTP 429s.
+do not fail on Maven Central or Plugin Portal HTTP 429s. The same action installs a token-free view of the
+coo.ee Maven cache ahead of each build's repositories, built so that it can only help (see
+[`gradle-repos/README.md`](gradle-repos/README.md)).
 
 
 ## Release-please race guard

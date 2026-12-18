@@ -5,23 +5,38 @@
 // failing builds on unrelated downloads. Google's mirror serves Maven Central's content without
 // those rate limits. AndroidX / com.android groups are excluded here so they go straight to
 // google(), and exclusiveContent blocks in settings.gradle(.kts) bypass this mirror automatically.
+//
+// Added after the settings script, so the build's own repositories are known:
+//   * An empty pluginManagement means "the Gradle Plugin Portal", and any repository added to it
+//     replaces that default, so the portal is added back explicitly first.
+//   * An empty dependencyResolutionManagement is left alone: with PREFER_SETTINGS and per-project
+//     repositories, the mirror would otherwise be the only repository.
+// The mirror goes ahead of the build's repositories, after coo-maven-cached.init.gradle's.
 def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+def name = 'MavenCentralMirror'
 
-beforeSettings { settings ->
-  settings.pluginManagement.repositories.maven {
-    name = 'MavenCentralMirror'
-    url = mirror
-    mavenContent {
-      excludeGroupAndSubgroups('androidx')
-      excludeGroupAndSubgroups('com.android')
+settingsEvaluated { settings ->
+  def add = { RepositoryHandler repos ->
+    if (repos.findByName(name) != null) return
+    def m = repos.maven {
+      it.name = name
+      it.url = mirror
+      it.mavenContent {
+        excludeGroupAndSubgroups('androidx')
+        excludeGroupAndSubgroups('com.android')
+      }
+    }
+    repos.remove(m)
+    repos.addFirst(m)
+    // Keep the coo.ee cache's token-free view (coo-maven-cached.init.gradle) in front of the mirror.
+    repos.findAll { it.name.startsWith('CooMavenCached-') }.reverse().each { c ->
+      repos.remove(c)
+      repos.addFirst(c)
     }
   }
-  settings.dependencyResolutionManagement.repositories.maven {
-    name = 'MavenCentralMirror'
-    url = mirror
-    mavenContent {
-      excludeGroupAndSubgroups('androidx')
-      excludeGroupAndSubgroups('com.android')
-    }
-  }
+  def plugins = settings.pluginManagement.repositories
+  if (plugins.isEmpty()) plugins.gradlePluginPortal()
+  add(plugins)
+  def deps = settings.dependencyResolutionManagement.repositories
+  if (!deps.isEmpty()) add(deps)
 }

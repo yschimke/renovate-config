@@ -78,17 +78,23 @@ def probe = { String base, Map creds ->
 // PREFER_SETTINGS and per-project repositories, the cache would otherwise be the only repository.
 settingsEvaluated { settings ->
   try {
-    if (cachedOff || settings.gradle.startParameter.offline) return
+    if (cachedOff) return
     def plugins = settings.pluginManagement.repositories
     def deps = settings.dependencyResolutionManagement.repositories
     def creds = credentialsIn(settings.gradle.gradleUserHomeDir)
     // One probe per build, shared by included builds: 'auth', 'cached' or 'none'.
+    // In --offline mode skip the HTTP probe (no network I/O is allowed) but keep the same
+    // repository URLs registered so Gradle can resolve artifacts already cached from an earlier
+    // online build in the same Gradle user home.
     def root = settings.gradle
     while (root.parent != null) root = root.parent
     def extra = root.extensions.extraProperties
     if (!extra.has('cooMavenMode')) {
-      extra.set('cooMavenMode',
-        (creds != null && probe(creds.url, creds)) ? 'auth' : probe(cachedBase, null) ? 'cached' : 'none')
+      def offline = settings.gradle.startParameter.offline
+      def modeValue = offline
+        ? (creds != null ? 'auth' : 'cached')
+        : (creds != null && probe(creds.url, creds)) ? 'auth' : probe(cachedBase, null) ? 'cached' : 'none'
+      extra.set('cooMavenMode', modeValue)
     }
     def mode = extra.get('cooMavenMode')
     if (mode == 'none' || (mode == 'auth' && creds == null)) return

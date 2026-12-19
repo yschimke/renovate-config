@@ -5,7 +5,7 @@ inputs:
   coo-maven-cached:
     description: >-
       Add the coo.ee Maven cache ahead of the build's own settings repositories: the authenticated
-      repositories when coo-maven-username and coo-maven-token are given, otherwise maven.coo.ee/cached,
+      repositories when coo-maven-user and coo-maven-token are given, otherwise maven.coo.ee/cached,
       the artifacts it has already stored. /cached answers only stored files or 404, so Gradle falls
       through to the build's own repositories for anything else. Either is skipped when a 3s probe
       fails. 'false' leaves the cache out.
@@ -27,7 +27,7 @@ inputs:
   coo-maven-token:
     description: >-
       Secret of that token, the Actions secret COO_MAVEN_TOKEN. It is masked and written only to
-      ~/.gradle/coo-maven.credentials (mode 600), never to the environment of later steps.
+      ${GRADLE_USER_HOME:-~/.gradle}/coo-maven.credentials (mode 600), never to the environment of later steps.
     required: false
     default: ''
 
@@ -44,12 +44,13 @@ runs:
         COO_MAVEN_TOKEN: ${{ inputs.coo-maven-token }}
       run: |
         set -euo pipefail
-        mkdir -p "$HOME/.gradle/init.d"
-        cp "$INIT_DIR/maven-central-mirror.init.gradle" "$HOME/.gradle/init.d/maven-central-mirror.init.gradle"
-        creds="$HOME/.gradle/coo-maven.credentials"
+        gradle_home="${GRADLE_USER_HOME:-$HOME/.gradle}"
+        mkdir -p "$gradle_home/init.d"
+        cp "$INIT_DIR/maven-central-mirror.init.gradle" "$gradle_home/init.d/maven-central-mirror.init.gradle"
+        creds="$gradle_home/coo-maven.credentials"
         rm -f "$creds"
         if [[ "$COO_MAVEN_CACHED" == "true" ]]; then
-          cp "$INIT_DIR/coo-maven-cached.init.gradle" "$HOME/.gradle/init.d/coo-maven-cached.init.gradle"
+          cp "$INIT_DIR/coo-maven-cached.init.gradle" "$gradle_home/init.d/coo-maven-cached.init.gradle"
           if [[ -n "$COO_MAVEN_URL" && -n "$COO_MAVEN_USER" && -n "$COO_MAVEN_TOKEN" ]]; then
             echo "::add-mask::$COO_MAVEN_TOKEN"
             # Read only by coo-maven-cached.init.gradle: not an env var (inherited by every process the
@@ -59,5 +60,5 @@ runs:
             echo "coo-maven-cached: using the authenticated coo.ee Maven cache when it answers."
           fi
         else
-          rm -f "$HOME/.gradle/init.d/coo-maven-cached.init.gradle"
+          rm -f "$gradle_home/init.d/coo-maven-cached.init.gradle"
         fi

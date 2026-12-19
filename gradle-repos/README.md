@@ -172,3 +172,42 @@ build declared: an empty `pluginManagement` gets the Gradle Plugin Portal added 
 `dependencyResolutionManagement` is left empty. The resulting order is `/cached`, the Central mirror,
 then the build's own repositories (`CooMaven-*` for the authenticated cache, `CooMavenCached-*` for
 `/cached`).
+
+## Standard CI setup across repositories
+
+1. **Composite setup action (`.github/actions/setup/action.yml`)** for repositories with 3+ Gradle
+   workflows: forward `coo-maven-url`, `coo-maven-user`, and `coo-maven-token` inputs to
+   `yschimke/renovate-config/.github/actions/gradle-central-mirror@main` before `setup-java` and
+   `gradle/actions/setup-gradle`. (GitHub Actions composite actions cannot read `secrets.*` or
+   `vars.*` directly, and setting `COO_MAVEN_TOKEN` in workflow-level `env:` would leak the token
+   into every step and forked test JVM.)
+2. **Pull requests vs. pushes:** Default `setup-gradle`'s `cache-read-only` to
+   `${{ inputs.cache-read-only != '' && inputs.cache-read-only || github.event_name == 'pull_request' }}`
+   so PR runs do not write multi-gigabyte caches that evict `main`'s entries, and pass
+   `cache-read-only: 'true'` on release/publish jobs. `setup-gradle` caches only its own
+   subdirectories (`caches`, `notifications`, `wrapper`, `jdks`), so
+   `~/.gradle/coo-maven.credentials` is never saved into the GitHub Actions cache.
+3. **Agent / untrusted workflows (`claude.yml`, etc.):** Omit the `coo-maven-*` inputs so they use
+   token-free `/cached` rather than placing the `ci` token on disk inside an agent-driven job.
+4. **Resetting a poisoned Gradle User Home cache:** Gradle caches negative lookup results ("file not
+   found") permanently for fixed release versions inside the saved Gradle User Home. If a cache or
+   mirror outage leaves `main`'s saved Gradle home refusing to re-check a now-present artifact (as
+   happened in `homeassistant-remotecompose#1961`), set `setup-gradle`'s cache prefix once at the
+   workflow level:
+
+   ```yaml
+   env:
+     GRADLE_BUILD_ACTION_CACHE_KEY_PREFIX: reset-YYYY-MM-DD
+   ```
+
+   Every job in that workflow starts from an empty Gradle home once, `main` writes clean entries under
+   the new prefix, and the old entries age out. Only set this when recovering from a poisoned home.
+
+### Auditing workflows (`gradle-repos/check-workflows.mjs`)
+
+Check that every Gradle CI job installs `gradle-central-mirror` and passes `coo-maven-token` (or
+explicitly opts out with `# gradle-central-mirror: allow-unauthenticated` for agent workflows):
+
+```sh
+node /path/to/renovate-config/gradle-repos/check-workflows.mjs /path/to/repo
+```

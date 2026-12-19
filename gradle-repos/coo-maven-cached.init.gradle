@@ -1,22 +1,34 @@
 // Installed into ~/.gradle/init.d by yschimke/renovate-config/.github/actions/gradle-central-mirror.
 //
-// Adds maven.coo.ee's /cached view ahead of every build's own settings repositories: artifacts the
-// coo.ee Maven cache has already stored, served without a token. It can only help:
+// Adds the coo.ee Maven cache ahead of every build's own settings repositories, in one of two forms:
 //
-//   * Gradle moves on to its next repository on a 404, and /cached answers nothing else. Caddy serves
-//     it straight from the cache's store, never through Reposilite or an upstream, so it does not
-//     5xx when the cache is down or fetch anything new for anyone. Any error under /cached is a 404.
-//   * Gradle takes every artifact of a module from the repository that answered its metadata, so a
-//     POM whose jar then 404s fails the build. /cached serves a .pom/.module only when the module's
-//     main .jar/.aar/.klib is stored beside it, and never serves maven-metadata.xml (dynamic
-//     versions and snapshots resolve from the build's own repositories as before).
-//   * A host that is unreachable, or one that hangs, would cost or fail a build, so the repositories
-//     are added only after a quick probe (3s) sees /cached answer as expected, once per build.
+//   * Given all three of the cache's URL, a Reposilite read token's name and its secret, the
+//     authenticated repositories <url>/{google,gradle-plugins,central}. They come from the environment
+//     (COO_MAVEN_URL, COO_MAVEN_USER, COO_MAVEN_TOKEN: the Actions variables, variable and secret that
+//     preview-coo-ee's distribute-token.sh sets) or, as the action writes them so later steps never
+//     see them, from <Gradle user home>/coo-maven.credentials. Reposilite fetches anything it has not
+//     stored from upstream and keeps it, so every artifact a build needs comes from, and lands in, the
+//     cache, classifier artifacts included. They replace /cached rather than joining it: /cached
+//     answering a module's .pom/.module would still pin that module's other artifacts to /cached.
+//   * Otherwise (no token, or the authenticated probe fails), maven.coo.ee's /cached view: artifacts
+//     the cache has already stored, served without a token. It can only help:
+//
+//     - Gradle moves on to its next repository on a 404, and /cached answers nothing else. Caddy
+//       serves it straight from the cache's store, never through Reposilite or an upstream, so it does
+//       not 5xx when the cache is down or fetch anything new for anyone. Any error under it is a 404.
+//     - Gradle takes every artifact of a module from the repository that answered its metadata, so a
+//       POM whose jar then 404s fails the build. /cached serves a .pom/.module only when the module's
+//       main .jar/.aar/.klib is stored beside it, and never serves maven-metadata.xml (dynamic
+//       versions and snapshots resolve from the build's own repositories as before).
+//
+// A host that is unreachable, or one that hangs, would cost or fail a build, so the repositories are
+// added only after a quick probe (3s) sees them answer as expected, once per build: the authenticated
+// one first when there is a token (a bad token answers 401, and falls back to /cached), then /cached.
 //
 // Settings repositories only (pluginManagement and dependencyResolutionManagement): adding to a
 // project's own repositories would fail a build whose settings set FAIL_ON_PROJECT_REPOS. Builds that
-// declare their dependency repositories per project get /cached for plugins only.
-// Opt out with COO_MAVEN_CACHED=false. COO_MAVEN_CACHED_URL points it elsewhere (tests).
+// declare their dependency repositories per project get the cache for plugins only.
+// Opt out with COO_MAVEN_CACHED=false. COO_MAVEN_CACHED_URL points /cached elsewhere (tests).
 def envOf = { n -> (System.getenv(n) ?: '').trim() }
 def cachedBase = (envOf('COO_MAVEN_CACHED_URL') ?: 'https://maven.coo.ee/cached').replaceAll('/+$', '')
 def cachedOff = envOf('COO_MAVEN_CACHED').toLowerCase() in ['0', 'false', 'off', 'no']
@@ -26,19 +38,36 @@ def log = org.gradle.api.logging.Logging.getLogger('coo-maven-cached')
 def googleOnly = ['androidx', 'com.android']
 def googleGroups = ['androidx', 'com.android', 'com.google']
 
-// A module that never exists: /cached must answer exactly 404 for it, quickly.
-def probe = {
+// The authenticated cache: [url, username, password], or null unless all three are set. The
+// environment wins when it has all three; otherwise the file, one value per line in that order.
+// Never logged.
+def credentialsIn = { File gradleUserHome ->
+  def complete = { List v -> v.size() >= 3 && v[0] && v[1] && v[2] ?
+    [url: v[0].replaceAll('/+$', ''), username: v[1], password: v[2]] : null }
+  def fromEnv = complete(['COO_MAVEN_URL', 'COO_MAVEN_USER', 'COO_MAVEN_TOKEN'].collect { envOf(it) })
+  if (fromEnv != null) return fromEnv
+  def f = new File(gradleUserHome, 'coo-maven.credentials')
+  return f.isFile() ? complete(f.readLines('UTF-8')*.trim()) : null
+}
+
+// A module that never exists: the repository must answer exactly 404 for it, quickly. The
+// authenticated one answers 401 (bad token) or 403 (token without read access) instead.
+def probe = { String base, Map creds ->
   try {
-    def c = new URL("${cachedBase}/central/ee/schimke/coo-probe/0/coo-probe-0.pom").openConnection()
+    def c = new URL("${base}/central/ee/schimke/coo-probe/0/coo-probe-0.pom").openConnection()
     c.requestMethod = 'HEAD'
     c.connectTimeout = 3000
     c.readTimeout = 3000
     c.instanceFollowRedirects = false
+    if (creds != null) {
+      def basic = "${creds.username}:${creds.password}".getBytes('UTF-8').encodeBase64().toString()
+      c.setRequestProperty('Authorization', "Basic ${basic}")
+    }
     def code = c.responseCode
-    if (code != 404) log.info("coo-maven-cached: ${cachedBase} answered HTTP ${code}; not added.")
+    if (code != 404) log.info("coo-maven-cached: ${base} answered HTTP ${code}; not added.")
     return code == 404
   } catch (Throwable t) {
-    log.info("coo-maven-cached: ${cachedBase} unreachable (${t}); not added.")
+    log.info("coo-maven-cached: ${base} unreachable (${t}); not added.")
     return false
   }
 }
@@ -46,25 +75,37 @@ def probe = {
 // After the settings script, so the build's own repositories are known: an empty pluginManagement
 // means "the Gradle Plugin Portal", and any repository added to it would replace that default, so
 // the portal is added back explicitly. An empty dependencyResolutionManagement is left alone: with
-// PREFER_SETTINGS and per-project repositories, /cached would otherwise be the only repository.
+// PREFER_SETTINGS and per-project repositories, the cache would otherwise be the only repository.
 settingsEvaluated { settings ->
   try {
     if (cachedOff || settings.gradle.startParameter.offline) return
     def plugins = settings.pluginManagement.repositories
     def deps = settings.dependencyResolutionManagement.repositories
-    // One probe per build, shared by included builds.
+    def creds = credentialsIn(settings.gradle.gradleUserHomeDir)
+    // One probe per build, shared by included builds: 'auth', 'cached' or 'none'.
     def root = settings.gradle
     while (root.parent != null) root = root.parent
     def extra = root.extensions.extraProperties
-    if (!extra.has('cooMavenCachedUsable')) extra.set('cooMavenCachedUsable', probe())
-    if (!extra.get('cooMavenCachedUsable')) return
+    if (!extra.has('cooMavenMode')) {
+      extra.set('cooMavenMode',
+        (creds != null && probe(creds.url, creds)) ? 'auth' : probe(cachedBase, null) ? 'cached' : 'none')
+    }
+    def mode = extra.get('cooMavenMode')
+    if (mode == 'none' || (mode == 'auth' && creds == null)) return
+    def base = mode == 'auth' ? creds.url : cachedBase
+    def prefix = mode == 'auth' ? 'CooMaven-' : 'CooMavenCached-'
 
     def add = { RepositoryHandler repos, String path, Closure filter ->
-      if (repos.findByName("CooMavenCached-${path}") != null) return
+      if (repos.findByName("${prefix}${path}") != null) return
       def r = repos.maven { m ->
-        m.name = "CooMavenCached-${path}"
-        m.url = "${cachedBase}/${path}"
-        if (cachedBase.startsWith('http:')) m.allowInsecureProtocol = true
+        m.name = "${prefix}${path}"
+        m.url = "${base}/${path}"
+        if (base.startsWith('http:')) m.allowInsecureProtocol = true
+        if (mode == 'auth') {
+          m.credentials { p -> p.username = creds.username; p.password = creds.password }
+          // Preemptive: every request to these repositories needs the token.
+          m.authentication { a -> a.create('basic', BasicAuthentication) }
+        }
         m.mavenContent { c -> c.releasesOnly(); filter(c) }
       }
       repos.remove(r)

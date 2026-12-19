@@ -118,13 +118,57 @@ ahead of the build's own settings repositories, without a token. It is built to 
   `FAIL_ON_PROJECT_REPOS`).
 
 The one gap: a module whose main artifact is cached but which also needs a classifier artifact our
-builds never fetched (natives for another platform) 404s that artifact, and Gradle does not look
-elsewhere. Opt out per build with `COO_MAVEN_CACHED=false`.
+builds never fetched (natives for another platform, a Kotlin `-metadata.jar`) 404s that artifact,
+and Gradle does not look elsewhere. A token closes it (next section). Opt out per build with
+`COO_MAVEN_CACHED=false`.
 [`test-coo-maven-cached.sh`](test-coo-maven-cached.sh) runs real Gradle builds against fake
-repositories to check all of the above (CI: `Policy tests`).
+repositories to check all of the above and the token cases below (CI: `Policy tests`).
+
+#### With a token: the authenticated cache, which fills itself
+
+Give the action all three of the cache's URL, a Reposilite read token's name and its secret, the
+Actions variables and secret that `yschimke/preview-coo-ee`'s `deploy/maven-cache/distribute-token.sh`
+sets on every repository extending this preset:
+
+```yaml
+- uses: yschimke/renovate-config/.github/actions/gradle-central-mirror@main # zizmor: ignore[unpinned-uses]
+  with:
+    coo-maven-url: ${{ vars.COO_MAVEN_URL }}
+    coo-maven-user: ${{ vars.COO_MAVEN_USER }}
+    coo-maven-token: ${{ secrets.COO_MAVEN_TOKEN }}
+```
+
+The init script then adds `<url>/{google,gradle-plugins,central}` with those credentials (Basic,
+sent preemptively), with the same content filters and in the same place, **instead of** `/cached`.
+Reposilite fetches whatever it has not stored from upstream and keeps it, so every artifact a build
+needs, classifiers included, comes from and lands in the cache. Not as well as `/cached`: `/cached`
+answering a module's `.module` first would still pin the module's other artifacts to `/cached`,
+which is the gap.
+
+- **All three or nothing.** With any of them empty (fork pull requests get empty secrets, other
+  repositories have none) the action writes nothing and the build gets `/cached` exactly as before.
+- **How the credentials reach Gradle.** The action masks the token and writes the three values, one
+  per line, to `~/.gradle/coo-maven.credentials` (mode 600); only `coo-maven-cached.init.gradle`
+  reads it. Not `$GITHUB_ENV`, which would hand the token to every later step, and every process a
+  build forks (test JVMs, Kotlin daemons), as an environment variable; not `~/.gradle/gradle.properties`,
+  which would make it a project property every build script can read. The file stays for the rest of
+  the job; GitHub-hosted runners are discarded afterwards (a self-hosted runner keeps it until the
+  action next runs without a token, which deletes it). The init script also takes the three from
+  the environment (`COO_MAVEN_URL`, `COO_MAVEN_USER`, `COO_MAVEN_TOKEN`, all set) ahead of the file,
+  for agent sandboxes and workflows that already export them.
+- **Probed like `/cached`.** A 3-second authenticated probe must answer 404 for a module that does
+  not exist. Unreachable, hanging, a bad token (401) or one without read access (403) fall back to
+  `/cached`, and from there to nothing, as before: a broken token never fails a build.
+- **A 5xx mid-build fails the build**, which `/cached` never does: the authenticated repositories are
+  Reposilite itself, so a crash, or an upstream outage it reports as a 5xx, after the probe passed
+  reaches Gradle. That is acceptable because it is the same failure the build's own upstream
+  repositories have (and Gradle retries transient 5xx and timeouts a few times before giving up), the
+  probe keeps an already-down cache out of the build, and the cache it replaces could not fetch
+  anything at all. A build that must not depend on it opts out with `COO_MAVEN_CACHED=false`.
 
 Both init scripts add their repositories once the settings script has run, so they know what the
 build declared: an empty `pluginManagement` gets the Gradle Plugin Portal added back explicitly
 (adding any repository there would otherwise replace that default), and an empty
 `dependencyResolutionManagement` is left empty. The resulting order is `/cached`, the Central mirror,
-then the build's own repositories.
+then the build's own repositories (`CooMaven-*` for the authenticated cache, `CooMavenCached-*` for
+`/cached`).

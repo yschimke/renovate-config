@@ -1,15 +1,35 @@
 name: Configure Gradle Maven Central mirror
-description: Installs the shared Gradle init scripts that prefer Google's Maven Central mirror on CI runners to avoid repo.maven.apache.org HTTP 429 rate limits, and (unless turned off) maven.coo.ee's token-free cache of artifacts these builds already use.
+description: Installs the shared Gradle init scripts that prefer Google's Maven Central mirror on CI runners to avoid repo.maven.apache.org HTTP 429 rate limits, and (unless turned off) the coo.ee Maven cache, authenticated when given a token, otherwise its token-free view of artifacts these builds already use.
 
 inputs:
   coo-maven-cached:
     description: >-
-      Add maven.coo.ee/cached, the artifacts the coo.ee Maven cache has already stored, ahead of the
-      build's own settings repositories. It answers only stored files or 404, so Gradle falls through
-      to the build's own repositories for anything else; it is skipped when a 3s probe fails.
-      'false' leaves it out.
+      Add the coo.ee Maven cache ahead of the build's own settings repositories: the authenticated
+      repositories when coo-maven-username and coo-maven-token are given, otherwise maven.coo.ee/cached,
+      the artifacts it has already stored. /cached answers only stored files or 404, so Gradle falls
+      through to the build's own repositories for anything else. Either is skipped when a 3s probe
+      fails. 'false' leaves the cache out.
     required: false
     default: 'true'
+  coo-maven-url:
+    description: >-
+      Base URL of the authenticated coo.ee Maven cache: the Actions variable COO_MAVEN_URL
+      (https://maven.coo.ee) that preview-coo-ee's distribute-token.sh sets. With coo-maven-user and
+      coo-maven-token, builds resolve through <url>/{google,gradle-plugins,central}, which download
+      anything they lack from upstream and keep it, in place of /cached. All three or nothing: with
+      any of them empty (the default, and what fork pull requests get) nothing changes.
+    required: false
+    default: ''
+  coo-maven-user:
+    description: Name of the Reposilite read token, the Actions variable COO_MAVEN_USER (e.g. ci).
+    required: false
+    default: ''
+  coo-maven-token:
+    description: >-
+      Secret of that token, the Actions secret COO_MAVEN_TOKEN. It is masked and written only to
+      ~/.gradle/coo-maven.credentials (mode 600), never to the environment of later steps.
+    required: false
+    default: ''
 
 runs:
   using: composite
@@ -19,12 +39,25 @@ runs:
       env:
         INIT_DIR: ${{ github.action_path }}/../../../gradle-repos
         COO_MAVEN_CACHED: ${{ inputs.coo-maven-cached }}
+        COO_MAVEN_URL: ${{ inputs.coo-maven-url }}
+        COO_MAVEN_USER: ${{ inputs.coo-maven-user }}
+        COO_MAVEN_TOKEN: ${{ inputs.coo-maven-token }}
       run: |
         set -euo pipefail
         mkdir -p "$HOME/.gradle/init.d"
         cp "$INIT_DIR/maven-central-mirror.init.gradle" "$HOME/.gradle/init.d/maven-central-mirror.init.gradle"
+        creds="$HOME/.gradle/coo-maven.credentials"
+        rm -f "$creds"
         if [[ "$COO_MAVEN_CACHED" == "true" ]]; then
           cp "$INIT_DIR/coo-maven-cached.init.gradle" "$HOME/.gradle/init.d/coo-maven-cached.init.gradle"
+          if [[ -n "$COO_MAVEN_URL" && -n "$COO_MAVEN_USER" && -n "$COO_MAVEN_TOKEN" ]]; then
+            echo "::add-mask::$COO_MAVEN_TOKEN"
+            # Read only by coo-maven-cached.init.gradle: not an env var (inherited by every process the
+            # build forks, test JVMs included) and not a gradle.properties entry (a project property
+            # every build script can read).
+            (umask 077 && printf '%s\n%s\n%s\n' "$COO_MAVEN_URL" "$COO_MAVEN_USER" "$COO_MAVEN_TOKEN" > "$creds")
+            echo "coo-maven-cached: using the authenticated coo.ee Maven cache when it answers."
+          fi
         else
           rm -f "$HOME/.gradle/init.d/coo-maven-cached.init.gradle"
         fi

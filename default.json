@@ -297,6 +297,15 @@
       "matchManagers": ["gradle"],
       "matchPackageNames": ["/^androidx\\.compose\\.(animation|foundation|material|runtime|ui)($|[.:])/"],
       "allowedVersions": "!/^(1\\.13(\\..*)?|.*-SNAPSHOT|.*-compat)$/"
+    },
+    {
+      "description": "rc-players 4.13.3 did not upload rc-player-wasm.zip to its GitHub Release, so builds resolving ee.schimke.composeai:rc-player-wasm:4.13.3 fail with 404 (compose-ai-tools#6900, compose-preview-server#2252). 4.14.0+ restored the asset. Skip 4.13.3 while preserving -SNAPSHOT/-compat filters.",
+      "matchManagers": ["gradle"],
+      "matchPackageNames": [
+        "ee.schimke.composeai:rc-players-bom",
+        "/^ee\\.schimke\\.composeai:rc-player-/"
+      ],
+      "allowedVersions": "!/^(4\\.13\\.3|.*-SNAPSHOT|.*-compat)$/"
     }
   ]
 }

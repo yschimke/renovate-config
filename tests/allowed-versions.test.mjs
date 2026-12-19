@@ -49,3 +49,14 @@ test('Compose 1.13 core artifacts are skipped while preserving snapshot/compat e
   }
 });
 
+test('rc-players skips 4.13.3 while preserving snapshot/compat exclusions', () => {
+  const rule = config.packageRules.findLast(r =>
+    r.allowedVersions && r.matchPackageNames?.includes('ee.schimke.composeai:rc-players-bom'));
+  assert.ok(rule.allowedVersions.startsWith('!/'));
+  const excluded = new RegExp(rule.allowedVersions.slice(2, -1));
+  for (const v of ['4.13.2', '4.14.0', '4.15.0']) assert.doesNotMatch(v, excluded);
+  for (const v of ['4.13.3', '4.15.0-SNAPSHOT', '4.15.0-compat']) {
+    assert.match(v, excluded);
+  }
+});
+

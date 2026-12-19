@@ -103,6 +103,17 @@ else
   echo "FAIL token: requests were"; tail -n +"$((mark + 1))" "$work/requests.log"; failed=1
 fi
 check "token: uncached artifact is fetched by the authenticated cache" t:lib:1.2 auth-jar-1.2 "$base"
+# A follow-up --offline build in the same Gradle user home must find the artifact cached from the
+# authenticated cache without probing or making any HTTP requests.
+mark=$(wc -l < "$work/requests.log")
+if out=$(cd "$work/p" && env "$base" gradle -q --offline --gradle-user-home "$work/guh" \
+    -I "$here/coo-maven-cached.init.gradle" res 2>&1) &&
+   [[ $(echo "$out" | sed -n 's/^JAR //p') == "auth-jar-1.2" ]] &&
+   [[ $(asked '^') == 0 ]]; then
+  echo "ok   token: --offline resolves artifact cached from authenticated cache with 0 HTTP requests"
+else
+  echo "FAIL token: --offline failed (requests=$(asked '^'))"; echo "$out" | tail -20; failed=1
+fi
 check "token: the classifier /cached lacks resolves"   t:lib:1.0:natives auth-jar-1.0-natives "$base"
 check "token: dynamic version (no metadata in the fake) upstream" 't:lib:1.+' upstream-jar-1.2 "$base"
 GRADLE_ARGS=--configuration-cache check "token: configuration cache" t:lib:1.0 auth-jar-1.0 "$base"

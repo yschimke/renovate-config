@@ -28,8 +28,8 @@ settingsEvaluated { settings ->
     }
     repos.remove(m)
     repos.addFirst(m)
-    // Keep the coo.ee cache's token-free view (coo-maven-cached.init.gradle) in front of the mirror.
-    repos.findAll { it.name.startsWith('CooMavenCached-') }.reverse().each { c ->
+    // Keep the coo.ee cache (coo-maven-cached.init.gradle: CooMaven-* or CooMavenCached-*) in front.
+    repos.findAll { it.name.startsWith('CooMaven') }.reverse().each { c ->
       repos.remove(c)
       repos.addFirst(c)
     }

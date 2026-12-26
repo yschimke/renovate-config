@@ -101,7 +101,7 @@ The `gradle-central-mirror` action also installs
 [`coo-maven-cached.init.gradle`](coo-maven-cached.init.gradle) unless given
 `coo-maven-cached: 'false'`. It puts `https://maven.coo.ee/cached/{google,gradle-plugins,central}`,
 the artifacts the coo.ee Maven cache already stores (whatever these repositories' own builds use),
-ahead of the build's own settings repositories, without a token. It is built to only ever help:
+ahead of the build's own settings repositories (see the order below), without a token. It is built to only ever help:
 
 - `/cached` answers a stored file or 404, nothing else: never a 5xx, never a fetch. Gradle (8.14 and
   9.9, checked) moves on to its next repository on a 404 (and on 401, 403, 429 or a refused
@@ -140,8 +140,8 @@ sets on every repository extending this preset:
 
 The init script then adds `<url>/{google,gradle-plugins,central}` with those credentials (Basic,
 sent preemptively), with the same content filters and in the same place, **instead of** `/cached`.
-Reposilite fetches whatever it has not stored from upstream and keeps it, so every artifact a build
-needs, classifiers included, comes from and lands in the cache. Not as well as `/cached`: `/cached`
+Reposilite fetches whatever it has not stored from upstream and keeps it, so every artifact asked of
+it, classifiers included, comes from and lands in the cache. Not as well as `/cached`: `/cached`
 answering a module's `.module` first would still pin the module's other artifacts to `/cached`,
 which is the gap.
 
@@ -169,9 +169,19 @@ which is the gap.
 Both init scripts add their repositories once the settings script has run, so they know what the
 build declared: an empty `pluginManagement` gets the Gradle Plugin Portal added back explicitly
 (adding any repository there would otherwise replace that default), and an empty
-`dependencyResolutionManagement` is left empty. The resulting order is `/cached`, the Central mirror,
-then the build's own repositories (`CooMaven-*` for the authenticated cache, `CooMavenCached-*` for
-`/cached`).
+`dependencyResolutionManagement` is left empty. The resulting order is:
+
+1. the build's own `google()`, when it lists that first;
+2. the Central mirror;
+3. the coo.ee cache (`CooMaven-*` for the authenticated cache, `CooMavenCached-*` for `/cached`);
+4. the build's other repositories.
+
+Google's two hosts come first because they are fast and don't rate limit runners. The coo.ee cache
+answers what they lack, such as Gradle plugins or a release the mirror doesn't have yet, before the
+build reaches Maven Central. It used to come first, which was slow: Gradle fetches a dependency graph's
+metadata largely one file after another, and `compose-preview-daemon`'s 1,764 files took 251, 364 and
+420 seconds from `maven.coo.ee` on GitHub's runners, against 72, 84 and 122 without it (2026-12-26).
+The cost is that CI no longer stores everything it uses in the cache.
 
 ## Standard CI setup across repositories
 

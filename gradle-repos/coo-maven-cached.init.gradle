@@ -1,14 +1,15 @@
 // Installed into ~/.gradle/init.d by yschimke/renovate-config/.github/actions/gradle-central-mirror.
 //
-// Adds the coo.ee Maven cache ahead of every build's own settings repositories, in one of two forms:
+// Adds the coo.ee Maven cache ahead of every build's own settings repositories (behind Google's hosts,
+// once maven-central-mirror.init.gradle has run after this), in one of two forms:
 //
 //   * Given all three of the cache's URL, a Reposilite read token's name and its secret, the
 //     authenticated repositories <url>/{google,gradle-plugins,central}. They come from the environment
 //     (COO_MAVEN_URL, COO_MAVEN_USER, COO_MAVEN_TOKEN: the Actions variables, variable and secret that
 //     preview-coo-ee's distribute-token.sh sets) or, as the action writes them so later steps never
 //     see them, from <Gradle user home>/coo-maven.credentials. Reposilite fetches anything it has not
-//     stored from upstream and keeps it, so every artifact a build needs comes from, and lands in, the
-//     cache, classifier artifacts included. They replace /cached rather than joining it: /cached
+//     stored from upstream and keeps it, so every artifact asked of it lands in the cache, classifier
+//     artifacts included. They replace /cached rather than joining it: /cached
 //     answering a module's .pom/.module would still pin that module's other artifacts to /cached.
 //   * Otherwise (no token, or the authenticated probe fails), maven.coo.ee's /cached view: artifacts
 //     the cache has already stored, served without a token. It can only help:

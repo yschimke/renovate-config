@@ -11,13 +11,25 @@
 //     replaces that default, so the portal is added back explicitly first.
 //   * An empty dependencyResolutionManagement is left alone: with PREFER_SETTINGS and per-project
 //     repositories, the mirror would otherwise be the only repository.
-// The mirror goes ahead of the build's repositories, after coo-maven-cached.init.gradle's.
+//
+// Both of Google's hosts go ahead of coo-maven-cached.init.gradle's repositories, which stay ahead of
+// everything else. Neither rate limits runners, and each answers in a fraction of the time: Gradle
+// fetches a dependency graph's metadata largely one file after another, so on GitHub's runners
+// compose-preview-daemon's 1,764 files took 4 to 7 minutes from maven.coo.ee and 1 to 2 from Google.
+// The resulting order: google() where the build lists it first, the mirror, the coo.ee cache, then the
+// build's other repositories.
 def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
 def name = 'MavenCentralMirror'
+def isGoogle = { r ->
+  r instanceof MavenArtifactRepository && r.url?.host in ['dl.google.com', 'maven.google.com']
+}
 
 settingsEvaluated { settings ->
   def add = { RepositoryHandler repos ->
     if (repos.findByName(name) != null) return
+    // The build's leading google(), if any. Only a leading one: moving any other would change which of
+    // the build's own repositories is asked first.
+    def googleFirst = repos.findAll { !it.name.startsWith('CooMaven') }.takeWhile { isGoogle(it) }
     def m = repos.maven {
       it.name = name
       it.url = mirror
@@ -28,10 +40,9 @@ settingsEvaluated { settings ->
     }
     repos.remove(m)
     repos.addFirst(m)
-    // Keep the coo.ee cache (coo-maven-cached.init.gradle: CooMaven-* or CooMavenCached-*) in front.
-    repos.findAll { it.name.startsWith('CooMaven') }.reverse().each { c ->
-      repos.remove(c)
-      repos.addFirst(c)
+    googleFirst.reverse().each { g ->
+      repos.remove(g)
+      repos.addFirst(g)
     }
   }
   def plugins = settings.pluginManagement.repositories

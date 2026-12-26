@@ -155,7 +155,7 @@ grep -q "GET /cached/gradle-plugins/com/github/ben-manes/versions/com.github.ben
   "$work/requests.log" || { echo "FAIL the plugin was not asked of /cached first"; failed=1; }
 
 # The same with maven-central-mirror.init.gradle installed too (both are, by the action): the portal
-# survives, and the order is /cached, the mirror, then the build's own repositories.
+# survives, and the order is google() if it leads, the mirror, /cached, then the build's others.
 if (cd "$work/plugin" && env "$base" gradle -q --gradle-user-home "$work/guh" \
       -I "$here/coo-maven-cached.init.gradle" -I "$here/maven-central-mirror.init.gradle" help >"$work/plugin.log" 2>&1); then
   echo "ok   plugin from the portal with both init scripts"
@@ -181,13 +181,24 @@ mkdir -p "$work/order" "$work/empty"
 { cat "$work/p/settings.gradle.kts"; echo "$printer"; } > "$work/order/settings.gradle.kts"
 { echo 'rootProject.name = "empty"'; echo "$printer"; } > "$work/empty/settings.gradle.kts"
 got=$(order "$work/order")
-want="CooMavenCached-google,CooMavenCached-central,MavenCentralMirror,upstream"
+want="MavenCentralMirror,CooMavenCached-google,CooMavenCached-central,upstream"
 if [[ $got == "$want" ]]; then echo "ok   repository order $got"; else echo "FAIL order '$got', want '$want'"; failed=1; fi
 token "$url" ci-reader s3cret
 got=$(order "$work/order")
 rm -f "$creds"
-want="CooMaven-google,CooMaven-central,MavenCentralMirror,upstream"
+want="MavenCentralMirror,CooMaven-google,CooMaven-central,upstream"
 if [[ $got == "$want" ]]; then echo "ok   token: repository order $got"; else echo "FAIL token: order '$got', want '$want'"; failed=1; fi
+# A leading google() stays ahead of all of them; one further down stays where the build put it.
+mkdir -p "$work/google-first" "$work/google-last"
+{ echo 'dependencyResolutionManagement { repositories { google(); mavenCentral() } }'; echo "$printer"; } > "$work/google-first/settings.gradle.kts"
+{ echo 'dependencyResolutionManagement { repositories { mavenCentral(); google() } }'; echo "$printer"; } > "$work/google-last/settings.gradle.kts"
+for case in \
+  "google-first=Google,MavenCentralMirror,CooMavenCached-google,CooMavenCached-central,MavenRepo" \
+  "google-last=MavenCentralMirror,CooMavenCached-google,CooMavenCached-central,MavenRepo,Google"; do
+  got=$(order "$work/${case%%=*}")
+  if [[ $got == "${case#*=}" ]]; then echo "ok   ${case%%=*}: repository order $got"
+  else echo "FAIL ${case%%=*}: order '$got', want '${case#*=}'"; failed=1; fi
+done
 # An empty dependencyResolutionManagement stays empty (PREFER_SETTINGS builds with per-project repositories).
 got=$(order "$work/empty")
 if [[ $got == "" ]] && (cd "$work/empty" && env "$base" gradle -q --gradle-user-home "$work/guh" \

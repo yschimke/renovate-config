@@ -95,6 +95,28 @@ for Maven Central downloads while excluding `androidx` and `com.android` and res
 resolving plugins from the Gradle Plugin Portal, and leaves an empty
 `dependencyResolutionManagement` alone.
 
+#### Builds that tests run with TestKit
+
+The action also installs [`testkit-gradle-home.init.gradle`](testkit-gradle-home.init.gradle).
+TestKit (`GradleRunner`) gives the builds it runs a Gradle user home of their own, which starts empty:
+they got none of these init scripts, and downloaded everything they needed from Maven Central again,
+which answered 429 in rc-players' plugin tests (2026-12-27). The script sets
+`org.gradle.testkit.dir` for every `Test` task to the Gradle user home of the build running it, so nested
+builds share its init scripts (and so the coo.ee cache, with its token) and its downloads.
+
+- A test that calls `withTestKitDir`, or a test task that sets the system property
+  `org.gradle.testkit.dir`, keeps its own home. That is how a test that needs an empty one opts out.
+- Everything else in the Gradle user home reaches nested builds too: `gradle.properties`, other init
+  scripts (`setup-gradle`'s, for example) and the local build cache. A test that runs with
+  `--build-cache` and expects a task to run, not `FROM-CACHE`, needs a `buildCache` directory of its own.
+- Nested builds have the mirrors among their repositories, so a test can't assert an exact list of them.
+- The home's path isn't an input of the test task, so it doesn't affect up-to-date checks or build
+  cache keys.
+
+It applies only where the action runs, so not on developer machines.
+[`test-testkit-gradle-home.sh`](test-testkit-gradle-home.sh) checks this with real nested builds (CI:
+`Policy tests`).
+
 ### 3. maven.coo.ee's token-free cache (installed by the same action)
 
 The `gradle-central-mirror` action also installs

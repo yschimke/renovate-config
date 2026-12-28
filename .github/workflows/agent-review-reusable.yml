@@ -1,0 +1,45 @@
+name: Agent review (reusable)
+
+# Called by each repository's agent-review.yml; agent-review/README.md has the caller. Which events
+# are worth a runner is decided here, once: a skipped job takes none.
+
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  check:
+    name: Look for a review
+    # - Bots' pull requests (Renovate, release-please) get no push-time run: nobody reviews them, and
+    #   there are many. A review posted on one is still reported.
+    # - A fork's pull_request token cannot write a check, so a fork's pull request is reported once a
+    #   review is posted: comment events run with this repository's token.
+    # - A reply to a review comment usually comes with its thread being resolved, for which GitHub has no event.
+    # - Codex rewrites its comment while it works; only a finished review changes the answer.
+    if: >-
+      (github.event_name == 'pull_request' && github.event.pull_request.user.type != 'Bot' &&
+      github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'pull_request_review_comment' && github.event.comment.in_reply_to_id &&
+      github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
+      (startsWith(github.event.comment.body, '<!-- agent-review:v1 ') ||
+      startsWith(github.event.changes.body.from, '<!-- agent-review:v1 ') ||
+      (github.event.comment.user.login == 'chatgpt-codex-connector[bot]' &&
+      contains(github.event.comment.body, '"status":"completed"'))))
+    # On the job, so that a comment which is no review cannot replace a waiting run.
+    concurrency:
+      group: agent-review-${{ github.event.pull_request.number || github.event.issue.number }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      checks: write
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      # Never checks out the pull request: the script reads only GitHub's API.
+      - uses: yschimke/renovate-config/.github/actions/agent-review@main # zizmor: ignore[unpinned-uses]
+        with:
+          pr: ${{ github.event.pull_request.number || github.event.issue.number }}

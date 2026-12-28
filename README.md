@@ -321,3 +321,10 @@ reports the failure as the lost race it is.
 
 The job needs `pull-requests: write`. Steps that read the action's outputs should also check
 `steps.release.outcome == 'success'`.
+
+## Agent review check
+
+[`agent-review/`](agent-review/README.md) holds the `Agent review` check: it shows on a pull request
+whether an agent (Codex, or one that posted a receipt) has reviewed the change it holds now. It only
+reports and is never a required check. Each repository calls
+[`agent-review-reusable.yml`](.github/workflows/agent-review-reusable.yml) from a short workflow.

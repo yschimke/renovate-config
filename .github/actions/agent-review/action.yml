@@ -1,0 +1,21 @@
+name: Agent review
+description: Reports on a pull request whether an agent has reviewed its current change. Never blocks a merge.
+
+inputs:
+  pr:
+    description: The pull request's number
+    required: true
+  token:
+    description: GitHub token with checks write and pull-requests read
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.token }}
+        PR: ${{ inputs.pr }}
+        SCRIPT: ${{ github.action_path }}/../../../agent-review/check.mjs
+      run: node "$SCRIPT" --repo "$GITHUB_REPOSITORY" --pr "$PR"

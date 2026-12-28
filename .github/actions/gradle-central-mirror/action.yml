@@ -1,5 +1,5 @@
 name: Configure Gradle Maven Central mirror
-description: Installs the shared Gradle init scripts that prefer Google's Maven Central mirror on CI runners to avoid repo.maven.apache.org HTTP 429 rate limits, and (unless turned off) the coo.ee Maven cache, authenticated when given a token, otherwise its token-free view of artifacts these builds already use.
+description: Installs the shared Gradle init scripts that prefer Google's Maven Central mirror on CI runners to avoid repo.maven.apache.org HTTP 429 rate limits, and (unless turned off) the coo.ee Maven cache, authenticated when given a token, otherwise its token-free view of artifacts these builds already use. Builds that tests run with TestKit get the same scripts.
 
 inputs:
   coo-maven-cached:
@@ -47,6 +47,7 @@ runs:
         gradle_home="${GRADLE_USER_HOME:-$HOME/.gradle}"
         mkdir -p "$gradle_home/init.d"
         cp "$INIT_DIR/maven-central-mirror.init.gradle" "$gradle_home/init.d/maven-central-mirror.init.gradle"
+        cp "$INIT_DIR/testkit-gradle-home.init.gradle" "$gradle_home/init.d/testkit-gradle-home.init.gradle"
         creds="$gradle_home/coo-maven.credentials"
         rm -f "$creds"
         if [[ "$COO_MAVEN_CACHED" == "true" ]]; then

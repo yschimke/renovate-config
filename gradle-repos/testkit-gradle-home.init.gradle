@@ -1,0 +1,32 @@
+// Gives the builds that tests run with TestKit (GradleRunner) the Gradle user home of the build
+// running the tests. TestKit's own home starts empty, so without this they get none of the init
+// scripts installed here and download everything again, from Maven Central itself. See README.md.
+//
+// A test that calls withTestKitDir, or a test task that sets org.gradle.testkit.dir, keeps its own.
+import org.gradle.api.provider.Provider
+import org.gradle.api.tasks.Internal
+import org.gradle.api.tasks.testing.Test
+import org.gradle.process.CommandLineArgumentProvider
+
+class TestKitGradleHome implements CommandLineArgumentProvider {
+    // @Internal: where the Gradle user home is must not decide whether a test is up to date or cached.
+    @Internal
+    File gradleHome
+    @Internal
+    Provider<Boolean> taskSetsItsOwn
+
+    @Override
+    Iterable<String> asArguments() {
+        taskSetsItsOwn.get() ? [] : ["-Dorg.gradle.testkit.dir=${gradleHome.absolutePath}".toString()]
+    }
+}
+
+def home = gradle.gradleUserHomeDir
+gradle.beforeProject { project ->
+    project.tasks.withType(Test).configureEach { test ->
+        test.jvmArgumentProviders.add(new TestKitGradleHome(
+            gradleHome: home,
+            taskSetsItsOwn: project.provider { test.systemProperties.containsKey('org.gradle.testkit.dir') }
+        ))
+    }
+}

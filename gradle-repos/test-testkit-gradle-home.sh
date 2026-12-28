@@ -6,7 +6,13 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+# A stopped Gradle daemon still writes to its home for a moment, which makes rm fail with "Directory
+# not empty". A scratch directory left behind is not a failed test.
+cleanup() {
+  for _ in 1 2 3 4 5 6 7 8 9 10; do rm -rf "$work" 2>/dev/null && return; sleep 1; done
+  echo "left behind: $work" >&2
+}
+trap cleanup EXIT
 home="$work/guh"
 mkdir -p "$home/init.d" "$work/p/src/test/java"
 # The caller's proxy and trust store settings, if any, have to reach this home too.

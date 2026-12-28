@@ -87,7 +87,7 @@ test('sensitive files include the old name of a moved one', () => {
 });
 
 const threads = (...nodes) => ({
-  repository: { pullRequest: { reviewThreads: { nodes: nodes.map(([isResolved, login = 'chatgpt-codex-connector']) =>
+  repository: { pullRequest: { reviewThreads: { pageInfo: { hasPreviousPage: false }, nodes: nodes.map(([isResolved, login = 'chatgpt-codex-connector']) =>
     ({ isResolved, comments: { nodes: [{ author: login ? { login } : null }] } })) } } },
 });
 
@@ -135,6 +135,9 @@ test('updates its own check run instead of adding another', async () => {
 test("counts only Codex's own unresolved threads", () => {
   assert.equal(openCodexThreads(threads([true], [false], [false, 'yschimke'], [false, null])), 1);
   assert.throws(() => openCodexThreads(threads([true, 'yschimke'])));
+  const more = threads([true]);
+  more.repository.pullRequest.reviewThreads.pageInfo.hasPreviousPage = true;
+  assert.throws(() => openCodexThreads(more));
 });
 
 for (const [name, graphql, title] of [

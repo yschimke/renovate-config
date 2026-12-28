@@ -163,11 +163,13 @@ export async function withThreads(reviews, openThreads) {
 }
 
 const THREADS = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){
-  pullRequest(number:$number){reviewThreads(last:100){nodes{isResolved comments(first:1){nodes{author{login}}}}}}}}`;
+  pullRequest(number:$number){reviewThreads(last:100){pageInfo{hasPreviousPage} nodes{isResolved comments(first:1){nodes{author{login}}}}}}}}`;
 
-/** How many of the threads that Codex started are not resolved, or an error when it started none. */
+/** How many of the threads that Codex started are not resolved, or an error when that cannot be told. */
 export function openCodexThreads(data) {
-  const threads = data.repository.pullRequest.reviewThreads.nodes
+  const { nodes, pageInfo } = data.repository.pullRequest.reviewThreads;
+  if (pageInfo.hasPreviousPage) throw new Error('More threads than one request returns');
+  const threads = nodes
     .filter(t => t.comments.nodes[0]?.author?.login === CODEX.replace('[bot]', ''));
   if (!threads.length) throw new Error('Codex reports open findings but started no thread');
   return threads.filter(t => !t.isResolved).length;

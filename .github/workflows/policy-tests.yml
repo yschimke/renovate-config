@@ -50,3 +50,27 @@ jobs:
           cache-disabled: true
       - run: bash gradle-repos/test-coo-maven-cached.sh
       - run: bash gradle-repos/test-testkit-gradle-home.sh
+
+  # Temporary, removed before merging: do the thread query and the check write work with a workflow's token?
+  agent-review-trial:
+    runs-on: ubuntu-latest
+    permissions:
+      checks: write
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          for p in android-simulator:877 rc-players:1416 rc-players:1443 compose-ai-tools:6982; do
+            node agent-review/check.mjs --repo "yschimke/${p%:*}" --pr "${p#*:}" --dry-run
+          done
+          if [ -n "$PR" ]; then
+            node agent-review/check.mjs --repo "$GITHUB_REPOSITORY" --pr "$PR"
+            node agent-review/check.mjs --repo "$GITHUB_REPOSITORY" --pr "$PR"
+          fi
